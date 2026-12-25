@@ -58,10 +58,17 @@ button{cursor:pointer}
 .step h2{font-size:19px;display:flex;gap:10px;align-items:baseline}
 .step h2 span{color:var(--accent);font-size:15px}
 .settings{display:grid;grid-template-columns:1fr;gap:12px}
-label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted);font-weight:500}
+.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted);font-weight:500}
 input.t{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;min-height:44px;width:100%;min-width:0;font-weight:600;color:var(--ink)}
 .add{display:flex;gap:8px}
 .add input{flex:1}
+.add .amt-in{flex:0 0 76px}
+.dep{display:flex;gap:6px}
+.dep input{flex:1}
+.dep .btn{padding:10px 12px}
+.put{display:flex;flex-direction:column;gap:2px}
+.put b{font-size:16px}
+.undo{align-self:flex-start;padding:0 10px;min-height:40px;font-size:13px}
 ul.list{display:flex;flex-direction:column;gap:10px;margin:0;padding:0;list-style:none}
 .pl{display:flex;flex-direction:column;gap:12px}
 .pl .l1{display:flex;align-items:center;gap:10px;min-height:32px}
@@ -115,7 +122,7 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:44p
 <!-- Pagina iniziale: nessun tavolo aperto -->
 <section id="vHome" class="stack" hidden>
   <h1>Cassa del poker</h1>
-  <p class="muted">Il banchiere segna i buy-in dal suo telefono. Tutti gli altri aprono il link e vedono il registro aggiornarsi in diretta.</p>
+  <p class="muted">Il banchiere segna dal suo telefono ogni versamento, di qualsiasi importo. Tutti gli altri aprono il link e vedono il registro aggiornarsi in diretta.</p>
   <button class="btn primary" id="create" type="button">Crea un tavolo, sono il banchiere</button>
   <p class="msg bad" id="homeErr" hidden></p>
   <div class="card mine" id="mine" hidden>
@@ -153,14 +160,10 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:44p
   </header>
 
   <section class="step">
-    <h2><span>1</span>Giocatori e buy-in</h2>
-    <div class="card settings" id="settings">
-      <label class="f" for="buyin">Un buy-in vale (€)
-        <input class="t num" id="buyin" inputmode="decimal" autocomplete="off"></label>
-    </div>
-    <p class="note num" id="settingsRo" hidden></p>
+    <h2><span>1</span>Giocatori e versamenti</h2>
     <form class="add" id="addForm">
       <input class="t" id="newname" placeholder="Nome del giocatore" maxlength="24" autocomplete="off" aria-label="Nome del giocatore">
+      <input class="t num amt-in" id="newamt" inputmode="decimal" autocomplete="off" placeholder="€" aria-label="Primo versamento in euro">
       <button class="btn primary" type="submit">Aggiungi</button>
     </form>
     <ul class="list" id="players"></ul>
@@ -168,9 +171,9 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:44p
 
   <section class="step">
     <h2><span>2</span>Controllo a fine serata</h2>
-    <p class="note" id="checkNote">Scrivi nel riquadro di ogni giocatore quanti euro ha davanti a fine serata. Il totale contato deve essere uguale ai buy-in versati.</p>
+    <p class="note" id="checkNote">Scrivi nel riquadro di ogni giocatore quanti euro ha davanti a fine serata. Il totale contato deve essere uguale ai soldi versati.</p>
     <div class="card check">
-      <div class="row"><span>Buy-in versati</span><b class="num" id="chipsOut"></b></div>
+      <div class="row"><span>Versato in cassa</span><b class="num" id="chipsOut"></b></div>
       <div class="row"><span>Contato a fine serata</span><b class="num" id="chipsCounted"></b></div>
       <p class="msg" id="checkMsg"></p>
     </div>
@@ -185,7 +188,7 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:44p
     </div>
     <textarea id="fallback" readonly aria-label="Riepilogo da copiare" hidden></textarea>
     <details>
-      <summary>Cronologia dei buy-in</summary>
+      <summary>Cronologia dei versamenti</summary>
       <ul id="log"></ul>
     </details>
     <details id="bankerTools" hidden>
@@ -227,14 +230,17 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:44p
     var a='abcdefghjkmnpqrstuvwxyz23456789',o='',b=new Uint8Array(n);crypto.getRandomValues(b);
     for(var i=0;i<n;i++)o+=a[b[i]%a.length]; return o;
   }
-  function fresh(){return {buyinCents:2000,chipsPerBuyin:20,updatedAt:0,paid:{},players:[],log:[]};}
+  function fresh(){return {lastCents:2000,updatedAt:0,paid:{},players:[],log:[]};}
   function normalize(d){
     if(!d||!Array.isArray(d.players))return null;
-    return {buyinCents:Math.max(1,Math.round(+d.buyinCents)||2000),
-      chipsPerBuyin:(+d.chipsPerBuyin>0?+d.chipsPerBuyin:20),updatedAt:+d.updatedAt||0,
+    var old=Math.max(1,Math.round(+d.buyinCents)||2000); // tavoli creati quando il buy-in era fisso
+    return {lastCents:Math.max(1,Math.round(+d.lastCents)||old),updatedAt:+d.updatedAt||0,
       paid:(d.paid&&typeof d.paid==='object')?d.paid:{},
       players:d.players.filter(function(p){return p&&p.id}).map(function(p){
-        return {id:String(p.id),name:String(p.name||'').slice(0,24),buyins:Math.max(0,Math.round(+p.buyins)||0),
+        var dep=Array.isArray(p.deposits)
+          ?p.deposits.map(function(c){return Math.round(+c)||0}).filter(function(c){return c>0}).slice(0,200)
+          :Array(Math.min(200,Math.max(0,Math.round(+p.buyins)||0))).fill(old);
+        return {id:String(p.id),name:String(p.name||'').slice(0,24),deposits:dep,
           final:(p.final===null||p.final===undefined)?'':String(p.final).slice(0,12)}}),
       log:Array.isArray(d.log)?d.log.slice(-200):[]};
   }
@@ -274,21 +280,16 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:44p
   function signed(c){ return (c>0?'+':'')+eur(c); }
   function hhmm(ts){ var d=ts?new Date(ts):new Date(); return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2); }
 
-  function compute(){
-    var b=S.buyinCents, cp=b/100; // tutto in euro: 1 unità contata = 1 €
+  function sum(a){return a.reduce(function(x,y){return x+y},0);}
+  function compute(){ // tutto in centesimi di euro
     var rows=S.players.map(function(p){
-      var inC=p.buyins*b, ch=num(p.final), outC=ch===null?null:Math.round(ch*b/cp);
-      return {p:p,inC:inC,chips:ch,outC:outC,net:outC===null?null:outC-inC};
+      var inC=sum(p.deposits), f=num(p.final), outC=f===null?null:Math.round(f*100);
+      return {p:p,inC:inC,outC:outC,net:outC===null?null:outC-inC};
     });
-    var totalIn=0,buyins=0,counted=0,missing=0;
-    rows.forEach(function(r){totalIn+=r.inC;buyins+=r.p.buyins;if(r.chips===null)missing++;else counted+=r.chips;});
-    var chipsOut=buyins*cp, diff=Math.round((counted-chipsOut)*100)/100;
-    var balanced=rows.length>1&&missing===0&&diff===0&&buyins>0;
-    if(balanced){ // i centesimi di arrotondamento vanno su chi ha vinto di più
-      var res=rows.reduce(function(a,r){return a+r.net},0);
-      if(res!==0){var top=rows.slice().sort(function(a,b){return b.net-a.net})[0]; top.net-=res;}
-    }
-    return {rows:rows,totalIn:totalIn,buyins:buyins,chipsOut:chipsOut,counted:counted,missing:missing,diff:diff,balanced:balanced,
+    var totalIn=0,deposits=0,counted=0,missing=0;
+    rows.forEach(function(r){totalIn+=r.inC;deposits+=r.p.deposits.length;if(r.outC===null)missing++;else counted+=r.outC;});
+    var diff=counted-totalIn, balanced=rows.length>1&&missing===0&&diff===0&&totalIn>0;
+    return {rows:rows,totalIn:totalIn,deposits:deposits,counted:counted,missing:missing,diff:diff,balanced:balanced,
       transfers:balanced?settle(rows):[]};
   }
   function settle(rows){
@@ -363,16 +364,18 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:44p
   function renderPlayers(){
     var ul=$('players'); ul.textContent='';
     if(!S.players.length){
-      ul.appendChild(h('li',{cls:'card empty',text:banker?'Nessun giocatore. Aggiungi chi è al tavolo: ognuno parte con 1 buy-in.':'Il banchiere non ha ancora aggiunto giocatori.'}));
+      ul.appendChild(h('li',{cls:'card empty',text:banker?'Nessun giocatore. Scrivi il nome e quanto versa, poi tocca Aggiungi.':'Il banchiere non ha ancora aggiunto giocatori.'}));
       return;
     }
     S.players.forEach(function(p){
       var net=h('span',{cls:'net num',id:'net-'+p.id});
+      var parts=p.deposits.length>1?p.deposits.map(function(c){return eur(c)}).join(' + '):'';
+      var put=h('div',{cls:'put num'},[h('b',{text:'Messi '+eur(sum(p.deposits))}),parts?h('span',{cls:'sub',text:parts}):null]);
       if(!banker){
         var f=num(p.final);
         ul.appendChild(h('li',{cls:'card pl'},[
           h('div',{cls:'l1'},[h('span',{cls:'name',text:p.name}),net]),
-          h('div',{cls:'ro num'},[h('span',{text:p.buyins+' buy-in'}),h('b',{text:'messi '+eur(p.buyins*S.buyinCents)})]),
+          put,
           h('div',{cls:'ro num'},[h('span',{text:'Finale'}),h('b',{text:f===null?'da contare':eur(Math.round(f*100))})])
         ]));
         return;
@@ -380,51 +383,61 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:44p
       var del=h('button',{cls:'del',type:'button','aria-label':'Togli '+p.name,text:'Togli'});
       del.onclick=function(){arm(del,'Sicuro?',function(){
         S.players=S.players.filter(function(q){return q!==p}); addLog(p.name+': tolto dal tavolo'); save(); renderAll();});};
-      var minus=h('button',{type:'button','aria-label':'Togli un buy-in a '+p.name,text:'−'});
-      var plus=h('button',{cls:'plus',type:'button','aria-label':'Aggiungi un buy-in a '+p.name,text:'+'});
-      minus.onclick=function(){ if(p.buyins>0){p.buyins--;addLog(p.name+': −1 buy-in (correzione)');save();renderAll();} };
-      plus.onclick=function(){ p.buyins++;addLog(p.name+': +1 buy-in');save();renderAll(); };
+      var amt=h('input',{cls:'t num',id:'amt-'+p.id,inputmode:'decimal',autocomplete:'off',maxlength:'8','aria-label':'Importo da versare per '+p.name});
+      amt.value=fmtN(S.lastCents/100);
+      var add=h('button',{cls:'btn primary',type:'button','aria-label':'Segna il versamento di '+p.name,text:'Versa'});
+      add.onclick=function(){
+        var v=num(amt.value); if(!v){amt.focus();return;}
+        var c=Math.round(v*100); p.deposits.push(c); S.lastCents=c; addLog(p.name+': +'+eur(c)); save(); renderAll();
+      };
+      var undo=null;
+      if(p.deposits.length){
+        undo=h('button',{cls:'del undo',type:'button',text:'Annulla ultimo versamento'});
+        undo.onclick=function(){arm(undo,'Sicuro? Tolgo '+eur(p.deposits[p.deposits.length-1]),function(){
+          var c=p.deposits.pop(); addLog(p.name+': annullato versamento di '+eur(c)); save(); renderAll();});};
+      }
       var inp=h('input',{cls:'t num',id:'fin-'+p.id,inputmode:'decimal',autocomplete:'off',placeholder:'da contare',maxlength:'12'});
       inp.value=p.final;
       inp.oninput=function(){ p.final=inp.value.trim(); save(); renderSummary(); };
       ul.appendChild(h('li',{cls:'card pl'},[
         h('div',{cls:'l1'},[h('span',{cls:'name',text:p.name}),net,del]),
+        put,
         h('div',{cls:'l2'},[
-          h('div',{},[h('div',{cls:'stepper'},[minus,h('span',{cls:'n num',text:String(p.buyins)}),plus]),
-            h('div',{cls:'sub num',text:'buy-in · messi '+eur(p.buyins*S.buyinCents)})]),
+          h('div',{cls:'f',text:'Nuovo versamento (€)'},[h('div',{cls:'dep'},[amt,add])]),
           h('label',{cls:'f',for:'fin-'+p.id,text:'Finale (€)'},[inp])
-        ])
+        ]),
+        undo
       ]));
     });
   }
 
   function summaryText(c){
-    var d=new Date(), L=['Cassa del poker, '+d.getDate()+'/'+(d.getMonth()+1),'Buy-in '+eur(S.buyinCents)+' · in cassa '+eur(c.totalIn),''];
+    var d=new Date(), L=['Cassa del poker, '+d.getDate()+'/'+(d.getMonth()+1),'In cassa '+eur(c.totalIn),''];
     c.rows.forEach(function(r){
-      L.push(r.p.name+': '+r.p.buyins+' buy-in ('+eur(r.inC)+')'+(r.net===null?'':', finale '+eur(r.outC)+' → '+signed(r.net)));
+      L.push(r.p.name+': messi '+eur(r.inC)+(r.net===null?'':', finale '+eur(r.outC)+' → '+signed(r.net)));
     });
     L.push('');
     if(c.balanced){
       if(c.transfers.length){L.push('Chi paga chi:');c.transfers.forEach(function(t){L.push('• '+t.from.name+' → '+t.to.name+': '+eur(t.amount)+(S.paid[t.key]?' (pagato)':''));});}
       else L.push('Nessuno deve niente.');
     } else if(c.missing){ L.push('Serata in corso: mancano '+c.missing+' conteggi finali.'); }
-    else { L.push('I conti non quadrano: '+(c.diff>0?'+':'−')+eur(Math.round(Math.abs(c.diff)*100))+' rispetto ai buy-in versati.'); }
+    else { L.push('I conti non quadrano: '+(c.diff>0?'+':'−')+eur(Math.abs(c.diff))+' rispetto ai soldi versati.'); }
     L.push('',BASE+'?t='+TID);
     return L.join('\n');
   }
 
   function renderSummary(){
-    var c=compute(), dc=Math.round(Math.abs(c.diff)*100);
+    var c=compute(), dc=Math.abs(c.diff);
     $('potTotal').textContent=eur(c.totalIn);
-    $('potSub').textContent=c.buyins+' buy-in';
+    $('potSub').textContent=c.deposits+(c.deposits===1?' versamento':' versamenti');
     $('chipsOut').textContent=eur(c.totalIn);
-    $('chipsCounted').textContent=(S.players.length&&c.missing===S.players.length)?'da contare':eur(Math.round(c.counted*100))+(c.missing?' (parziale)':'');
+    $('chipsCounted').textContent=(S.players.length&&c.missing===S.players.length)?'da contare':eur(c.counted)+(c.missing?' (parziale)':'');
     var cls,label,text;
     if(S.players.length<2){cls='idle';label='In attesa dei giocatori';text='Servono almeno due giocatori.';}
     else if(c.missing){cls='idle';label='Serata in corso';text='Manca il conteggio finale di '+c.missing+(c.missing===1?' giocatore.':' giocatori.');}
-    else if(c.diff===0){cls='good';label='I conti quadrano';text='Totale contato e buy-in versati coincidono.';}
-    else if(c.diff>0){cls='warn';label='+'+eur(dc);text='Ci sono '+eur(dc)+' in più dei buy-in segnati: manca un buy-in nel registro, oppure un conteggio è sbagliato.';}
-    else {cls='bad';label='−'+eur(dc);text='Mancano '+eur(dc)+' rispetto ai buy-in segnati: ricontate, oppure è segnato un buy-in di troppo.';}
+    else if(c.diff===0){cls='good';label='I conti quadrano';text='Totale contato e soldi versati coincidono.';}
+    else if(c.diff>0){cls='warn';label='+'+eur(dc);text='Ci sono '+eur(dc)+' in più dei versamenti segnati: manca un versamento nel registro, oppure un conteggio è sbagliato.';}
+    else {cls='bad';label='−'+eur(dc);text='Mancano '+eur(dc)+' rispetto ai versamenti segnati: ricontate, oppure è segnato un versamento di troppo.';}
     $('status').className='pill '+cls; $('status').textContent=label;
     $('checkMsg').className='msg '+cls; $('checkMsg').textContent=text;
 
@@ -463,11 +476,7 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:44p
     $('wa').href='https://wa.me/?text='+encodeURIComponent(t);
   }
   function renderAll(){
-    if(banker){
-      if(document.activeElement!==$('buyin'))$('buyin').value=fmtN(S.buyinCents/100);
-    } else {
-      $('settingsRo').textContent='Un buy-in vale '+eur(S.buyinCents)+'.';
-    }
+    if(banker&&document.activeElement!==$('newamt')&&!$('newamt').value)$('newamt').value=fmtN(S.lastCents/100);
     renderPlayers(); renderSummary();
   }
 
@@ -482,8 +491,8 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:44p
     show('vApp');
     var link=BASE+'?t='+TID;
     $('role').textContent=banker?'Sei il banchiere di questo tavolo: solo tu puoi modificare.':'Stai guardando il registro in diretta. Solo il banchiere può modificarlo.';
-    $('invite').hidden=!banker; $('settings').hidden=!banker; $('addForm').hidden=!banker; $('bankerTools').hidden=!banker;
-    $('settingsRo').hidden=banker; $('checkNote').hidden=!banker;
+    $('invite').hidden=!banker; $('addForm').hidden=!banker; $('bankerTools').hidden=!banker;
+    $('checkNote').hidden=!banker;
     $('copy').onclick=function(){ copyText(this,$('fallback').value,'Copia riepilogo'); };
     if(!banker)return;
     $('waInvite').href='https://wa.me/?text='+encodeURIComponent('Segui la cassa del poker in diretta: '+link);
@@ -492,12 +501,13 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:44p
     $('addForm').addEventListener('submit',function(ev){
       ev.preventDefault();
       var n=$('newname').value.trim().slice(0,24); if(!n)return;
-      S.players.push({id:'p'+rand(6),name:n,buyins:1,final:''});
-      addLog(n+': entra con 1 buy-in'); $('newname').value=''; save(); renderAll(); $('newname').focus();
+      var a=num($('newamt').value), c=a?Math.round(a*100):0;
+      S.players.push({id:'p'+rand(6),name:n,deposits:c?[c]:[],final:''});
+      if(c)S.lastCents=c;
+      addLog(n+': entra con '+eur(c)); $('newname').value=''; save(); renderAll(); $('newname').focus();
     });
-    $('buyin').addEventListener('change',function(){ var v=num(this.value); if(v&&v>0){S.buyinCents=Math.round(v*100);S.paid={};save();} renderAll(); });
-    $('reset').onclick=function(){ var b=this; arm(b,'Conferma: azzera buy-in e conteggi',function(){
-      S.players.forEach(function(p){p.buyins=0;p.final='';}); S.paid={}; S.log=[]; addLog('Nuova serata');
+    $('reset').onclick=function(){ var b=this; arm(b,'Conferma: azzera versamenti e conteggi',function(){
+      S.players.forEach(function(p){p.deposits=[];p.final='';}); S.paid={}; S.log=[]; addLog('Nuova serata');
       b.textContent='Nuova serata con gli stessi giocatori'; save(); renderAll(); }); };
   }
 
