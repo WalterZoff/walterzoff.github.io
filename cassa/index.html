@@ -57,7 +57,7 @@ button{cursor:pointer}
 .step{display:flex;flex-direction:column;gap:12px}
 .step h2{font-size:19px;display:flex;gap:10px;align-items:baseline}
 .step h2 span{color:var(--accent);font-size:15px}
-.settings{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.settings{display:grid;grid-template-columns:1fr;gap:12px}
 label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted);font-weight:500}
 input.t{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;min-height:44px;width:100%;min-width:0;font-weight:600;color:var(--ink)}
 .add{display:flex;gap:8px}
@@ -157,8 +157,6 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:44p
     <div class="card settings" id="settings">
       <label class="f" for="buyin">Un buy-in vale (€)
         <input class="t num" id="buyin" inputmode="decimal" autocomplete="off"></label>
-      <label class="f" for="chips">Fiche per buy-in
-        <input class="t num" id="chips" inputmode="decimal" autocomplete="off"></label>
     </div>
     <p class="note num" id="settingsRo" hidden></p>
     <form class="add" id="addForm">
@@ -170,10 +168,10 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:44p
 
   <section class="step">
     <h2><span>2</span>Controllo a fine serata</h2>
-    <p class="note" id="checkNote">Scrivi le fiche finali di ognuno nel riquadro del giocatore. Le fiche contate devono essere uguali a quelle uscite.</p>
+    <p class="note" id="checkNote">Scrivi nel riquadro di ogni giocatore quanti euro ha davanti a fine serata. Il totale contato deve essere uguale ai buy-in versati.</p>
     <div class="card check">
-      <div class="row"><span>Fiche uscite</span><b class="num" id="chipsOut"></b></div>
-      <div class="row"><span>Fiche contate</span><b class="num" id="chipsCounted"></b></div>
+      <div class="row"><span>Buy-in versati</span><b class="num" id="chipsOut"></b></div>
+      <div class="row"><span>Contato a fine serata</span><b class="num" id="chipsCounted"></b></div>
       <p class="msg" id="checkMsg"></p>
     </div>
   </section>
@@ -277,7 +275,7 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:44p
   function hhmm(ts){ var d=ts?new Date(ts):new Date(); return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2); }
 
   function compute(){
-    var b=S.buyinCents, cp=S.chipsPerBuyin;
+    var b=S.buyinCents, cp=b/100; // tutto in euro: 1 unità contata = 1 €
     var rows=S.players.map(function(p){
       var inC=p.buyins*b, ch=num(p.final), outC=ch===null?null:Math.round(ch*b/cp);
       return {p:p,inC:inC,chips:ch,outC:outC,net:outC===null?null:outC-inC};
@@ -375,7 +373,7 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:44p
         ul.appendChild(h('li',{cls:'card pl'},[
           h('div',{cls:'l1'},[h('span',{cls:'name',text:p.name}),net]),
           h('div',{cls:'ro num'},[h('span',{text:p.buyins+' buy-in'}),h('b',{text:'messi '+eur(p.buyins*S.buyinCents)})]),
-          h('div',{cls:'ro num'},[h('span',{text:'Fiche finali'}),h('b',{text:f===null?'da contare':fmtN(f)})])
+          h('div',{cls:'ro num'},[h('span',{text:'Finale'}),h('b',{text:f===null?'da contare':eur(Math.round(f*100))})])
         ]));
         return;
       }
@@ -394,7 +392,7 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:44p
         h('div',{cls:'l2'},[
           h('div',{},[h('div',{cls:'stepper'},[minus,h('span',{cls:'n num',text:String(p.buyins)}),plus]),
             h('div',{cls:'sub num',text:'buy-in · messi '+eur(p.buyins*S.buyinCents)})]),
-          h('label',{cls:'f',for:'fin-'+p.id,text:'Fiche finali'},[inp])
+          h('label',{cls:'f',for:'fin-'+p.id,text:'Finale (€)'},[inp])
         ])
       ]));
     });
@@ -410,23 +408,23 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:44p
       if(c.transfers.length){L.push('Chi paga chi:');c.transfers.forEach(function(t){L.push('• '+t.from.name+' → '+t.to.name+': '+eur(t.amount)+(S.paid[t.key]?' (pagato)':''));});}
       else L.push('Nessuno deve niente.');
     } else if(c.missing){ L.push('Serata in corso: mancano '+c.missing+' conteggi finali.'); }
-    else { L.push('I conti non quadrano: '+(c.diff>0?'+':'−')+fmtN(Math.abs(c.diff))+' fiche rispetto a quelle uscite.'); }
+    else { L.push('I conti non quadrano: '+(c.diff>0?'+':'−')+eur(Math.round(Math.abs(c.diff)*100))+' rispetto ai buy-in versati.'); }
     L.push('',BASE+'?t='+TID);
     return L.join('\n');
   }
 
   function renderSummary(){
-    var c=compute(), rate=S.buyinCents/S.chipsPerBuyin;
+    var c=compute(), dc=Math.round(Math.abs(c.diff)*100);
     $('potTotal').textContent=eur(c.totalIn);
     $('potSub').textContent=c.buyins+' buy-in';
-    $('chipsOut').textContent=fmtN(c.chipsOut);
-    $('chipsCounted').textContent=(S.players.length&&c.missing===S.players.length)?'da contare':fmtN(c.counted)+(c.missing?' (parziale)':'');
+    $('chipsOut').textContent=eur(c.totalIn);
+    $('chipsCounted').textContent=(S.players.length&&c.missing===S.players.length)?'da contare':eur(Math.round(c.counted*100))+(c.missing?' (parziale)':'');
     var cls,label,text;
     if(S.players.length<2){cls='idle';label='In attesa dei giocatori';text='Servono almeno due giocatori.';}
-    else if(c.missing){cls='idle';label='Serata in corso';text='Mancano le fiche finali di '+c.missing+(c.missing===1?' giocatore.':' giocatori.');}
-    else if(c.diff===0){cls='good';label='I conti quadrano';text='Fiche contate e fiche uscite coincidono.';}
-    else if(c.diff>0){cls='warn';label='+'+fmtN(c.diff)+' fiche';text='Ci sono '+fmtN(c.diff)+' fiche in più ('+eur(Math.round(c.diff*rate))+'): manca un buy-in nel registro, oppure un conteggio è sbagliato.';}
-    else {cls='bad';label='−'+fmtN(-c.diff)+' fiche';text='Mancano '+fmtN(-c.diff)+' fiche ('+eur(Math.round(-c.diff*rate))+'): ricontate, oppure è segnato un buy-in di troppo.';}
+    else if(c.missing){cls='idle';label='Serata in corso';text='Manca il conteggio finale di '+c.missing+(c.missing===1?' giocatore.':' giocatori.');}
+    else if(c.diff===0){cls='good';label='I conti quadrano';text='Totale contato e buy-in versati coincidono.';}
+    else if(c.diff>0){cls='warn';label='+'+eur(dc);text='Ci sono '+eur(dc)+' in più dei buy-in segnati: manca un buy-in nel registro, oppure un conteggio è sbagliato.';}
+    else {cls='bad';label='−'+eur(dc);text='Mancano '+eur(dc)+' rispetto ai buy-in segnati: ricontate, oppure è segnato un buy-in di troppo.';}
     $('status').className='pill '+cls; $('status').textContent=label;
     $('checkMsg').className='msg '+cls; $('checkMsg').textContent=text;
 
@@ -438,7 +436,7 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:44p
 
     var ul=$('transfers'); ul.textContent='';
     if(!c.balanced){
-      ul.appendChild(h('li',{cls:'card empty',text:(c.missing||S.players.length<2)?'I pagamenti compaiono quando tutte le fiche finali sono inserite.':'Finché le fiche non quadrano non si può dire chi paga chi.'}));
+      ul.appendChild(h('li',{cls:'card empty',text:(c.missing||S.players.length<2)?'I pagamenti compaiono quando tutti i conteggi finali sono inseriti.':'Finché i conti non quadrano non si può dire chi paga chi.'}));
     } else if(!c.transfers.length){
       ul.appendChild(h('li',{cls:'card empty',text:'Nessuno deve niente: tutti in pari.'}));
     } else c.transfers.forEach(function(t){
@@ -467,9 +465,8 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:44p
   function renderAll(){
     if(banker){
       if(document.activeElement!==$('buyin'))$('buyin').value=fmtN(S.buyinCents/100);
-      if(document.activeElement!==$('chips'))$('chips').value=fmtN(S.chipsPerBuyin);
     } else {
-      $('settingsRo').textContent='Un buy-in vale '+eur(S.buyinCents)+' e dà '+fmtN(S.chipsPerBuyin)+' fiche.';
+      $('settingsRo').textContent='Un buy-in vale '+eur(S.buyinCents)+'.';
     }
     renderPlayers(); renderSummary();
   }
@@ -499,7 +496,6 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:44p
       addLog(n+': entra con 1 buy-in'); $('newname').value=''; save(); renderAll(); $('newname').focus();
     });
     $('buyin').addEventListener('change',function(){ var v=num(this.value); if(v&&v>0){S.buyinCents=Math.round(v*100);S.paid={};save();} renderAll(); });
-    $('chips').addEventListener('change',function(){ var v=num(this.value); if(v&&v>0){S.chipsPerBuyin=v;S.paid={};save();} renderAll(); });
     $('reset').onclick=function(){ var b=this; arm(b,'Conferma: azzera buy-in e conteggi',function(){
       S.players.forEach(function(p){p.buyins=0;p.final='';}); S.paid={}; S.log=[]; addLog('Nuova serata');
       b.textContent='Nuova serata con gli stessi giocatori'; save(); renderAll(); }); };
